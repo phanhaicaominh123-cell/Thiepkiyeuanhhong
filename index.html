@@ -445,7 +445,18 @@ function hide(){
  if(src){pos=(ac.currentTime-t0)%buf.duration;gain.gain.value=0;try{src.stop()}catch(e){}src.disconnect();src=null}
  var p=ac.suspend();if(p)p.catch(function(){});
 }
-function show(){if(!ac||!stale)return;var p=ac.resume();if(p)p.catch(function(){});gain.gain.value=want?1:0;start()}
+var tries=[];
+function show(){
+ if(!ac||!stale||document.hidden)return;tries.forEach(clearTimeout);
+ function attempt(){if(document.hidden)return;var p=ac.resume();if(p)p.catch(function(){});gain.gain.value=want?1:0;start()}
+ /* tự phát lại: thử vài lần; nếu luồng cũ bị kẹt thì tự tạo luồng mới */
+ function check(fresh){var c=ac,t=c.currentTime;tries.push(setTimeout(function(){
+  if(document.hidden||c!==ac||(c.state==='running'&&c.currentTime>t))return;
+  if(fresh){if(src){pos=(c.currentTime-t0)%buf.duration;src=null}ac=null;try{var p=c.close();if(p)p.catch(function(){})}catch(e){}init()}
+  attempt();if(!fresh)check(true);
+ },500))}
+ attempt();check(false);
+}
 function wake(){if(ac&&ac.state!=='running'&&!document.hidden){var p=ac.resume();if(p)p.catch(function(){})}}
 init();
 ['pointerup','touchend','click','keydown'].forEach(function(t){document.addEventListener(t,function(e){if(t!=='pointerup')renew();if(!b.contains(e.target))wake()},true)});
@@ -460,7 +471,7 @@ b.addEventListener('click',function(){
  want=!want;gain.gain.value=want?1:0;ui();wake();
 });
 document.addEventListener('visibilitychange',function(){if(document.hidden)hide();else show()});
-window.addEventListener('pagehide',hide);window.addEventListener('pageshow',function(){if(!document.hidden)show()});
+window.addEventListener('pagehide',hide);window.addEventListener('focus',show);window.addEventListener('pageshow',function(){if(!document.hidden)show()});
 /* ẩn nút khi đang lướt, dừng tay thì hiện lại */
 var hideT;window.addEventListener('scroll',function(){b.classList.add('away');clearTimeout(hideT);hideT=setTimeout(function(){b.classList.remove('away')},700)},{passive:true});
 window.__snd=function(){return [ac.state,!!src,gain.gain.value,b.hidden]};
