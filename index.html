@@ -426,15 +426,29 @@ var DATA="AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAKCZtb292AAAAbG12aGQAAAAAAAAAAA
 var AC=window.AudioContext||window.webkitAudioContext,ac=null,gain=null,buf=null,src=null,want=true,due=false;
 try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 function ui(){i.src=want?ON:OFF;b.setAttribute('aria-label',want?'Tắt âm thanh':'Bật âm thanh')}
-function start(){if(!due||!buf||src)return;src=ac.createBufferSource();src.buffer=buf;src.loop=true;var f=ac.createGain(),t=ac.currentTime,c=new Float32Array(64);for(var k=0;k<64;k++)c[k]=Math.pow(k/63,2);f.gain.setValueCurveAtTime(c,t,5);src.connect(f);f.connect(gain);src.start()}
+var pos=0,t0=0,faded=false,stale=false,bytes=null;
+function start(){
+ if(!due||!buf||src)return;var t=ac.currentTime,d=faded?.6:5;faded=true;
+ var f=ac.createGain(),c=new Float32Array(64);for(var k=0;k<64;k++)c[k]=Math.pow(k/63,2);f.gain.setValueCurveAtTime(c,t,d);
+ src=ac.createBufferSource();src.buffer=buf;src.loop=true;src.connect(f);f.connect(gain);t0=t-pos;src.start(0,pos);
+}
 function init(){
- if(ac||!AC)return;ac=new AC();gain=ac.createGain();gain.connect(ac.destination);
+ if(ac||!AC)return;ac=new AC();gain=ac.createGain();gain.gain.value=want?1:0;gain.connect(ac.destination);
+ if(buf){start();return}
  var s=atob(DATA),u=new Uint8Array(s.length);for(var k=0;k<s.length;k++)u[k]=s.charCodeAt(k);
  ac.decodeAudioData(u.buffer,function(x){buf=x;start()},function(){});
 }
+/* sau khi tắt màn hình, điện thoại có thể "khóa" luồng âm thanh cũ: tạo lại ở lần chạm kế tiếp */
+function renew(){if(!stale)return;stale=false;var old=ac;ac=null;src=null;try{var p=old.close();if(p)p.catch(function(){})}catch(e){}init()}
+function hide(){
+ if(!ac||stale)return;stale=true;
+ if(src){pos=(ac.currentTime-t0)%buf.duration;gain.gain.value=0;try{src.stop()}catch(e){}src.disconnect();src=null}
+ var p=ac.suspend();if(p)p.catch(function(){});
+}
+function show(){if(!ac||!stale)return;var p=ac.resume();if(p)p.catch(function(){});gain.gain.value=want?1:0;start()}
 function wake(){if(ac&&ac.state!=='running'&&!document.hidden){var p=ac.resume();if(p)p.catch(function(){})}}
 init();
-['pointerup','touchend','click','keydown'].forEach(function(t){document.addEventListener(t,function(e){if(!b.contains(e.target))wake()},true)});
+['pointerup','touchend','click','keydown'].forEach(function(t){document.addEventListener(t,function(e){if(t!=='pointerup')renew();if(!b.contains(e.target))wake()},true)});
 new MutationObserver(function(m,o){
  if(!intro.classList.contains('opened'))return;o.disconnect();wake();
  /* nhạc vang lên sau 2 giây, khi hoa rơi được một nửa */
@@ -445,7 +459,8 @@ b.addEventListener('click',function(){
  if(want&&ac.state!=='running'){wake();return}
  want=!want;gain.gain.value=want?1:0;ui();wake();
 });
-document.addEventListener('visibilitychange',function(){if(!ac)return;if(document.hidden)ac.suspend();else wake()});
+document.addEventListener('visibilitychange',function(){if(document.hidden)hide();else show()});
+window.addEventListener('pagehide',hide);window.addEventListener('pageshow',function(){if(!document.hidden)show()});
 /* ẩn nút khi đang lướt, dừng tay thì hiện lại */
 var hideT;window.addEventListener('scroll',function(){b.classList.add('away');clearTimeout(hideT);hideT=setTimeout(function(){b.classList.remove('away')},700)},{passive:true});
 window.__snd=function(){return [ac.state,!!src,gain.gain.value,b.hidden]};
